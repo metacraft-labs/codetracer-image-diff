@@ -1,0 +1,52 @@
+# Standalone clones have no parent .editorconfig. editorconfig-checker
+# (3.5, the dev-shell pin) then compares every file with an empty charset
+# and reports "Wrong character encoding". root = true stops the parent walk.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+
+# indent_size is set only where every indented line is already a multiple
+# of that width. Nim, vendored C/C++ headers, and license/patch text use
+# spaces but also align continuations to columns, so they keep indent_style
+# and do not set indent_size.
+
+[*.{nix,yml,yaml,sh,bash,nimble,nims}]
+indent_size = 2
+
+[.envrc]
+indent_size = 2
+
+[*.{json,lock}]
+indent_size = 2
+
+[*.md]
+indent_size = 2
+
+[*.ps1]
+end_of_line = crlf
+indent_size = 2
+
+[Justfile]
+indent_size = 4
+
+[*.{c,cc,cpp,h,hh,hpp}]
+indent_size = 4
+
+# Vendored trees keep the checks above except indent_size.
+[vendor/**]
+indent_size = unset
+
+# Golden image fixtures are not text. Unset every check (the checker also
+# skips these extensions by default; this covers -ignore-defaults and editors).
+[*.{png,apng,jpg,jpeg,gif,webp,ico,bmp,avif,tif,tiff,ppm,pgm,pbm,pnm}]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+indent_style = unset
+indent_size = unset
