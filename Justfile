@@ -14,13 +14,22 @@ build:
 check:
     nim cpp --noLinking -p:src src/image_diff.nim
 
-# Owning lint is the real library compiler check. Formatting is checked by
-# the complete portable hook set.
-lint: check
+# editorconfig-checker on a copy of the tracked tree in a temporary
+# directory with no parent .editorconfig. The pre-commit hook of the same
+# name runs in place, where a parent directory's rules could mask a missing
+# or non-root .editorconfig in this repository.
+test-editorconfig:
+    bash tests/test_editorconfig_isolated.sh
 
-# Run all five test files through `repro test` (the `test` collection of
-# `repro.nim`: original four release profiles and locality debug).
-test:
+# Owning lint is the real library compiler check plus the standalone
+# editorconfig test. Formatting itself is checked by the complete portable
+# hook set.
+lint: check test-editorconfig
+
+# The standalone editorconfig test, then all five test files through
+# `repro test` (the `test` collection of `repro.nim`: original four release
+# profiles and locality debug).
+test: test-editorconfig
     repro test
 
 # The downstream lane's wiring: .github/workflows/downstream.yml runs on push
