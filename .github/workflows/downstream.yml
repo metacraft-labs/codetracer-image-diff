@@ -103,6 +103,7 @@ env:
 
 jobs:
   resolve:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: Resolve the consumer revisions
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 10
@@ -133,6 +134,7 @@ jobs:
         run: bash scripts/downstream-revision.sh codetracer "${INPUT_REV}" >>"${GITHUB_OUTPUT}"
 
   codetracer:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: codetracer image-diff consumers
     needs: resolve
     uses: metacraft-labs/codetracer/.github/workflows/image-diff-downstream.yml@dev
@@ -143,6 +145,7 @@ jobs:
     secrets: inherit
 
   visual-replay:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: visual-replay image-diff consumers
     needs: resolve
     # A GPU runner: the software-vs-hardware comparisons replay each fixture on
