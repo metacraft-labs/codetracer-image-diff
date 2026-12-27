@@ -140,9 +140,12 @@ jobs:
     uses: metacraft-labs/codetracer/.github/workflows/image-diff-downstream.yml@dev
     with:
       codetracer-revision: ${{ needs.resolve.outputs.codetracer-rev }}
-    # `inherit`: the CI Token Provider App ID is a repository VARIABLE here and
-    # a SECRET elsewhere in the org, and the reusable workflow accepts either.
-    secrets: inherit
+    # Exactly the secrets the reusable workflow declares; a pull request
+    # passes the pull-only cache token.
+    secrets:
+      CI_TOKEN_PROVIDER_APP_ID: ${{ secrets.CI_TOKEN_PROVIDER_APP_ID }}
+      CI_TOKEN_PROVIDER_PRIVATE_KEY: ${{ secrets.CI_TOKEN_PROVIDER_PRIVATE_KEY }}
+      ATTIC_TOKEN: ${{ github.event_name != 'pull_request' && (secrets.ATTIC_PULL_TOKEN || secrets.ATTIC_TOKEN) || secrets.ATTIC_PULL_TOKEN }}
 
   visual-replay:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -185,13 +188,17 @@ jobs:
           } >>"${GITHUB_OUTPUT}"
 
       - name: Mint installation token for cross-repo sibling access
-        # visual-replay and several of its siblings are private.
+        # For the checkout and the visual-replay clone below.
         id: ci_token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.CI_TOKEN_PROVIDER_APP_ID || vars.CI_TOKEN_PROVIDER_APP_ID }}
           private-key: ${{ secrets.CI_TOKEN_PROVIDER_PRIVATE_KEY }}
           owner: metacraft-labs
+          repositories: |
+            codetracer-image-diff
+            codetracer-visual-replay
+          permission-contents: read
 
       - name: Checkout the library under test (the workspace root)
         # The pushed commit, or the pull request's merge commit.

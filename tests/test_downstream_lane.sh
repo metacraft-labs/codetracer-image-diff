@@ -19,7 +19,7 @@
 #     visual-replay, codetracer.pin for codetracer) or a 40-hex
 #     workflow_dispatch input -- in particular from a branch tip;
 #   * does not call codetracer's reusable image-diff-downstream.yml with the
-#     resolved revision and the inherited secrets;
+#     resolved revision and the secrets it declares, by name;
 #   * in its visual-replay job: validates the revision after cloning anything,
 #     interpolates a `${{ }}` expression into a script body, checks out
 #     anything but `github.sha` as the library, misses a script it runs in its
@@ -48,6 +48,10 @@ WF="$ROOT/.github/workflows/downstream.yml"
 CI="$ROOT/.github/workflows/ci-reprobuild.yml"
 NIM="$ROOT/ci/downstream/repro.nim"
 RESOLVER="$ROOT/scripts/downstream-revision.sh"
+CODETRACER_SECRETS='    secrets:
+      CI_TOKEN_PROVIDER_APP_ID: ${{ secrets.CI_TOKEN_PROVIDER_APP_ID }}
+      CI_TOKEN_PROVIDER_PRIVATE_KEY: ${{ secrets.CI_TOKEN_PROVIDER_PRIVATE_KEY }}
+      ATTIC_TOKEN: ${{ github.event_name != '\''pull_request'\'' && (secrets.ATTIC_PULL_TOKEN || secrets.ATTIC_TOKEN) || secrets.ATTIC_PULL_TOKEN }}'
 REUSABLE="metacraft-labs/codetracer/.github/workflows/image-diff-downstream.yml@"
 SHA=0123456789abcdef0123456789abcdef01234567
 
@@ -174,8 +178,16 @@ violations() {
     echo "codetracer-revision is not exactly the resolve job's codetracer-rev"
   [ "$(grep -cE '^      [a-z0-9_-]+:' <<<"$(awk '/^    with:/ { w = 1; next } w && /^    [^ ]/ { w = 0 } w' <<<"$r")")" -eq 1 ] ||
     echo "the codetracer job passes more than its one input"
-  grep -qE '^    secrets: *inherit *$' <<<"$r" || echo "the codetracer job does not inherit secrets"
+  # Exactly the three secrets the reusable workflow declares, by name; a pull
+  # request passes the pull-only cache token.
+  [ "$(awk '/^    secrets:/ { s = 1; print; next } s && /^    [^ ]/ { s = 0 } s && NF' <<<"$r")" = "$CODETRACER_SECRETS" ] ||
+    echo "the codetracer job does not pass exactly the declared secrets by name"
   # The visual-replay job.
+  # Its clone token is read-only and names the two repositories it reads.
+  c="$(awk '/^        id: ci_token$/ { s = 1 } s && /^$/ { s = 0 } s' <<<"$(job_text visual-replay "$f")")"
+  [ "$(awk '/^          repositories: \|$/ { s = 1; next } s && /^          [^ ]/ { s = 0 } s { print $1 }' <<<"$c" | tr '\n' ' ')" = "codetracer-image-diff codetracer-visual-replay " ] &&
+    grep -qxF '          permission-contents: read' <<<"$c" ||
+    echo "the clone token does not name exactly the two repositories it reads, read-only"
   r="$(job_text visual-replay "$f")"
   grep -qE '^    runs-on: \[self-hosted, gpu\]' <<<"$r" || echo "the visual-replay job does not run on [self-hosted, gpu]"
   grep -qE '^    timeout-minutes: [0-9]+' <<<"$r" || echo "the visual-replay job has no timeout-minutes"
@@ -349,7 +361,9 @@ mutate "the refusal forgets the recipe" 's/for recipe in test-image-diff-consume
 mutate "the driver is not held to the checked-out commit" 's/ --expect-image-diff-rev "\$\{SELF_SHA\}"//'
 mutate "the visual-replay job leaves the GPU runner" 's/^    runs-on: \[self-hosted, gpu\]/    runs-on: [self-hosted, linux, x64]/'
 mutate "the codetracer job pins its own revision" 's/codetracer-revision: \$\{\{ needs.resolve.outputs.codetracer-rev \}\}/codetracer-revision: 40a82a1e35de22919358cb0292bd2162ae34d699/'
-mutate "the codetracer job drops the inherited secrets" '/^    secrets: inherit$/d'
+mutate "the codetracer job inherits every secret" 's/^    secrets:$/    secrets: inherit/'
+mutate "the codetracer job passes the cache token to a pull request" 's/^      ATTIC_TOKEN: .*/      ATTIC_TOKEN: ${{ secrets.ATTIC_TOKEN }}/'
+mutate "the visual-replay token names no repositories" '/^          repositories: \|$/,/^            codetracer-visual-replay$/d'
 mutate "pull requests to dev stop triggering it" '0,/branches: \[main, dev, stable\]/!{0,/branches: \[main, dev, stable\]/s//branches: [main, stable]/}'
 mutate "the consumers token names no repositories" '/^          repositories: \$\{\{ steps.resolve.outputs.repositories \}\}$/d'
 mutate "the resolve job skips this test" '/^        run: bash tests\/test_downstream_lane.sh$/d'

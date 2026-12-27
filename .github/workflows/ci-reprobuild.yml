@@ -52,29 +52,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Mint a GitHub App installation token via the CI Token Provider app
-      # for the Nix steps and setup-dev-env. The App ID is read from the
-      # organization Actions variable CI_TOKEN_PROVIDER_APP_ID and the private
-      # key from the organization secret CI_TOKEN_PROVIDER_PRIVATE_KEY. The
-      # token names only this repository and can only read it: the job has
-      # no sibling (.github/sibling-repos), and everything else it reads is
-      # public.
-      - name: Mint installation token for cross-repo sibling clones
-        id: ci_token
-        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
-        with:
-          app-id: ${{ vars.CI_TOKEN_PROVIDER_APP_ID }}
-          private-key: ${{ secrets.CI_TOKEN_PROVIDER_PRIVATE_KEY }}
-          owner: metacraft-labs
-          repositories: |
-            codetracer-image-diff
-          permission-contents: read
-
       - name: Install Nix for the declared Unix shell
         if: runner.os != 'Windows'
         uses: metacraft-labs/metacraft-github-actions/setup-nix@dev
-        with:
-          gh-token: ${{ steps.ci_token.outputs.token }}
 
       - name: Expose the declared non-SIP Bash
         if: runner.os != 'Windows'
@@ -103,23 +83,9 @@ jobs:
           # ARM64 runs it as x64 under emulation. The step reports the commit
           # it installed as `repro-commit`; the Windows x64 compiler SDK
           # script fetches its toolchain files from that commit.
-          gh-token: ${{ steps.ci_token.outputs.token }}
-          # The same App as the mint step above. With both inputs the action
-          # starts its job credential broker, which re-mints the Nix GitHub
-          # token about every 40 minutes. The installation token minted at job
-          # start lives one hour, and the source build of the pin can
-          # outlast it on a loaded host: in codetracer-image-diff job
-          # 131547330733 (linux-x64, PR #9) the token was minted at 23:33,
-          # this step built reprobuild from 23:46 to 00:52, and its first
-          # `repro exec` then failed fetching the nixpkgs tarball with
-          # `HTTP error 401` ("Bad credentials"). The later steps use the job's
-          # GitHub credential only through Nix (github: flake inputs and
-          # --tool-provisioning=nix), which the broker covers, and run no Git
-          # fetch that the frozen GIT_CONFIG_* credential would fail, so they
-          # need no refresh-build-auth. The action does not run the broker on
-          # Windows legs.
-          app-id: ${{ vars.CI_TOKEN_PROVIDER_APP_ID }}
-          app-private-key: ${{ secrets.CI_TOKEN_PROVIDER_PRIVATE_KEY }}
+          # Every repository this job reads is public, so the job's own
+          # token, which lasts as long as the job, is all it needs.
+          gh-token: ${{ github.token }}
 
       - name: Assert measured Unix Repro artifacts
         # setup-dev-env reports the engine it installed. It is the pin, not an
@@ -235,8 +201,6 @@ jobs:
 
       - name: Install Nix for the declared Unix shell
         uses: metacraft-labs/metacraft-github-actions/setup-nix@dev
-        with:
-          gh-token: ${{ github.token }}
 
       - name: Expose the declared non-SIP Bash
         run: |
