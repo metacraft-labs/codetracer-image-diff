@@ -288,7 +288,7 @@ jobs:
           trusted-public-keys: ${{ vars.ATTIC_TRUSTED_PUBLIC_KEY }}
           # The substituter is private: without its token nix reads it
           # anonymously, gets 401 and builds from source.
-          attic-token: ${{ secrets.ATTIC_TOKEN }}
+          attic-token: ${{ github.event_name != 'pull_request' && (secrets.ATTIC_PULL_TOKEN || secrets.ATTIC_TOKEN) || secrets.ATTIC_PULL_TOKEN }}
           attic-cache: ${{ vars.ATTIC_CACHE }}
           siblings: |
             ${{ steps.plan.outputs.self }}
