@@ -205,6 +205,20 @@ violations() {
     echo "the siblings do not come from visual-replay's scripts/image-diff-downstream-siblings.sh"
   grep -qF 'run: bash "${VR_DIR}/tests/test_image_diff_downstream_lane.sh"' <<<"$r" ||
     echo "the visual-replay job does not run visual-replay's wiring test"
+  # The consumers command runs inside refresh-build-auth with both `run` and
+  # `repositories`: its token reads only the named repositories and ends with
+  # the command. Without both, the action falls back to a token for the whole
+  # App installation, handed to every later step.
+  c="$(awk '$0 == "      - name: Run visual-replay'"'"'s image-diff consumers against this library" { s = 1; next }
+            s && /^      - name: / { s = 0 } s' <<<"$r")"
+  { grep -qE '^        uses: metacraft-labs/metacraft-github-actions/refresh-build-auth@' <<<"$c" &&
+    grep -qxF '          repositories: ${{ steps.resolve.outputs.repositories }}' <<<"$c" &&
+    grep -qE '^          run: \|' <<<"$c"; } ||
+    echo "the consumers step does not run through refresh-build-auth with both run and repositories"
+  [ "$(grep -c 'refresh-build-auth@' <<<"$r")" -eq 1 ] ||
+    echo "the visual-replay job calls refresh-build-auth outside the consumers step"
+  grep -qF 'echo "repositories=${repositories}"' <<<"$r" ||
+    echo "the resolve step does not write the repositories output"
   if grep -nE '(^ *ref: *(main|dev|stable|agents)\b|refs/heads/|^\s+[A-Za-z0-9_.-]+=[0-9a-f]{40})' "$f" >/dev/null; then
     echo "the workflow names a branch or a revision of its own"
   fi
@@ -337,6 +351,7 @@ mutate "the visual-replay job leaves the GPU runner" 's/^    runs-on: \[self-hos
 mutate "the codetracer job pins its own revision" 's/codetracer-revision: \$\{\{ needs.resolve.outputs.codetracer-rev \}\}/codetracer-revision: 40a82a1e35de22919358cb0292bd2162ae34d699/'
 mutate "the codetracer job drops the inherited secrets" '/^    secrets: inherit$/d'
 mutate "pull requests to dev stop triggering it" '0,/branches: \[main, dev, stable\]/!{0,/branches: \[main, dev, stable\]/s//branches: [main, stable]/}'
+mutate "the consumers token names no repositories" '/^          repositories: \$\{\{ steps.resolve.outputs.repositories \}\}$/d'
 mutate "the resolve job skips this test" '/^        run: bash tests\/test_downstream_lane.sh$/d'
 cp "$WF" "$tmp/control.yml"
 if [ -z "$(violations "$tmp/control.yml")" ]; then ok "POSITIVE CONTROL: the unmutated copy passes"; else fail "POSITIVE CONTROL: the unmutated copy passes"; fi
