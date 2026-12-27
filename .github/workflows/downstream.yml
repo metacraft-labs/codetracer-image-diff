@@ -265,10 +265,14 @@ jobs:
           set -euo pipefail
           siblings="$(bash "${VR_DIR}/scripts/image-diff-downstream-siblings.sh")"
           printf '%s\n' "${siblings}"
+          # The repositories the consumers step reads with its Git credential:
+          # this library, visual-replay and the siblings above.
+          repositories="${GITHUB_REPOSITORY##*/} codetracer-visual-replay $(printf '%s\n' "${siblings}" | sed 's/=.*//' | tr '\n' ' ')"
           {
             echo "siblings<<IMAGE_DIFF_DOWNSTREAM_EOF"
             printf '%s\n' "${siblings}"
             echo "IMAGE_DIFF_DOWNSTREAM_EOF"
+            echo "repositories=${repositories}"
           } >>"${GITHUB_OUTPUT}"
 
       - name: Setup dev env + clone the siblings
@@ -296,7 +300,7 @@ jobs:
 
       - name: Build the ct-native-replay companion
         # The replay tests need it. A step of its own: it is the long one, and
-        # the Git credential is refreshed after it.
+        # the consumers step mints its own token after it.
         shell: bash
         env:
           VR_DIR: ${{ steps.plan.outputs.vr-dir }}
@@ -305,23 +309,25 @@ jobs:
           cd "${VR_DIR}"
           nix develop --no-update-lock-file --command just install-native-replay-companion
 
-      - name: Refresh the Git credential
-        uses: metacraft-labs/metacraft-github-actions/refresh-build-auth@dev
-        with:
-          app-id: ${{ secrets.CI_TOKEN_PROVIDER_APP_ID || vars.CI_TOKEN_PROVIDER_APP_ID }}
-          private-key: ${{ secrets.CI_TOKEN_PROVIDER_PRIVATE_KEY }}
-
       - name: Run visual-replay's image-diff consumers against this library
         # The driver's COMPILE-COUNTS and TEST-COUNTS lines end this step's log;
         # it exits non-zero on any failed test, compile failure, unlisted
         # skip, missing prerequisite, or none. --expect-image-diff-rev holds it to the
         # commit checked out above.
-        shell: bash
+        #
+        # refresh-build-auth runs the command with a fresh token, minted after
+        # the long companion build, that reads only the repositories the
+        # resolve step names, and revokes it when the command ends.
+        uses: metacraft-labs/metacraft-github-actions/refresh-build-auth@dev
         env:
           VR_DIR: ${{ steps.plan.outputs.vr-dir }}
           SELF_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          cd "${VR_DIR}"
-          nix develop --no-update-lock-file --command \
-            just test-image-diff-consumers --expect-image-diff-rev "${SELF_SHA}"
+        with:
+          app-id: ${{ secrets.CI_TOKEN_PROVIDER_APP_ID || vars.CI_TOKEN_PROVIDER_APP_ID }}
+          private-key: ${{ secrets.CI_TOKEN_PROVIDER_PRIVATE_KEY }}
+          repositories: ${{ steps.resolve.outputs.repositories }}
+          run: |
+            set -euo pipefail
+            cd "${VR_DIR}"
+            nix develop --no-update-lock-file --command \
+              just test-image-diff-consumers --expect-image-diff-rev "${SELF_SHA}"
