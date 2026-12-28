@@ -13,7 +13,7 @@
 
 {.push raises: [].}
 
-import std/os
+import std/[os, syncio]
 
 const
   stbDir = currentSourcePath().parentDir().parentDir().parentDir() /
@@ -21,17 +21,27 @@ const
 
 {.passC: "-I" & stbDir.}
 
-# Define the implementation in this translation unit only. We keep the
-# stdio writers (we call `stbi_write_png` with a filename) but rely on
-# the linker to drop the JPG/HDR/BMP/TGA writers we never reference.
+# Define the implementation in this translation unit only. We encode
+# with `stbi_write_png_to_mem` and write the bytes ourselves so a short
+# write, a failed flush, or a failed close is reported. The linker drops
+# the JPG/HDR/BMP/TGA writers we never reference.
 {.emit: """
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 """.}
 
-proc stbi_write_png(filename: cstring; w, h, comp: cint;
-                    data: pointer; strideInBytes: cint): cint
-  {.importc, header: "stb_image_write.h".}
+# Not declared in the public header; the implementation is emitted above.
+# `nodecl` keeps Nim from emitting a second prototype that would clash
+# with `unsigned char *stbi_write_png_to_mem(const unsigned char *, ...)`.
+proc stbi_write_png_to_mem(pixels: pointer; strideBytes, x, y, n: cint;
+                           outLen: ptr cint): pointer
+  {.importc, cdecl, nodecl.}
+
+proc c_free(p: pointer) {.importc: "free", header: "<stdlib.h>".}
+
+proc c_fflush(f: File): cint {.importc: "fflush", header: "<stdio.h>".}
+
+proc c_fclose(f: File): cint {.importc: "fclose", header: "<stdio.h>".}
 
 # ---------------------------------------------------------------------------
 # Magma-style colour map.
@@ -100,9 +110,39 @@ proc writeMagmaPng*(errorMap: openArray[float32];
     rgb[i * 3 + 1] = c[1]
     rgb[i * 3 + 2] = c[2]
   let stride = cint(width * 3)
-  let rc = stbi_write_png(cstring(dst), cint(width), cint(height),
-                          cint(3), addr rgb[0], stride)
-  if rc == 0:
-    raise (ref PngWriteError)(msg: "stbi_write_png failed for " & dst)
+  var pngLen: cint = 0
+  let png = stbi_write_png_to_mem(addr rgb[0], stride, cint(width),
+                                  cint(height), cint(3), addr pngLen)
+  if png == nil or pngLen <= 0:
+    if png != nil:
+      c_free(png)
+    raise (ref PngWriteError)(msg: "PNG encode failed for " & dst)
+
+  # `stbi_write_png` returns success as soon as fopen works and ignores
+  # fwrite/fclose. Nim's `close` also ignores fclose errors unless
+  # `nimPreviewCheckedClose` is set, and a buffered write to a full
+  # device can report every byte written until fflush. Check write,
+  # flush, and close ourselves. Always free the encoder buffer.
+  var failed = false
+  try:
+    var f: File
+    if not syncio.open(f, dst, fmWrite):
+      failed = true
+    else:
+      try:
+        let written = writeBuffer(f, png, pngLen.int)
+        if written != pngLen.int:
+          failed = true
+        if c_fflush(f) != 0:
+          failed = true
+      except CatchableError:
+        failed = true
+      if c_fclose(f) != 0:
+        failed = true
+  finally:
+    c_free(png)
+
+  if failed:
+    raise (ref PngWriteError)(msg: "failed to write PNG to " & dst)
 
 {.pop.}
