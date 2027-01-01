@@ -49,6 +49,9 @@ jobs:
             arch: arm64
             runner: [self-hosted, windows, arm64]
     runs-on: ${{ matrix.runner }}
+    # Read-only: setup-dev-env refuses a token that can write.
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
@@ -86,6 +89,7 @@ jobs:
           # Every repository this job reads is public, so the job's own
           # token, which lasts as long as the job, is all it needs.
           gh-token: ${{ github.token }}
+          repositories: codetracer-image-diff
 
       - name: Assert measured Unix Repro artifacts
         # setup-dev-env reports the engine it installed. It is the pin, not an
@@ -225,6 +229,7 @@ jobs:
           # with the companion revisions that pinned revision locks. The step
           # reports the commit it installed as `repro-commit`.
           gh-token: ${{ github.token }}
+          repositories: codetracer-image-diff
           # The job's own token lasts as long as the job, so setup-dev-env
           # needs no credential broker here.
 

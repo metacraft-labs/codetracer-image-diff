@@ -206,8 +206,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           token: ${{ steps.ci_token.outputs.token }}
-          # setup-dev-env gives every later git call a credential; a second
-          # persisted one makes GitHub refuse the request ("Duplicate header").
+          # Later steps bring a credential of their own where they need one; git
+          # would send a persisted one, which reads less, in its place.
           persist-credentials: false
 
       - name: Clone codetracer-visual-replay at that revision
@@ -290,11 +290,12 @@ jobs:
         uses: metacraft-labs/metacraft-github-actions/setup-dev-env@dev
         with:
           env-flavor: nix
-          gh-token: ${{ steps.ci_token.outputs.token }}
-          # The job outlives the token's hour; with the App's id and key the
-          # credential broker re-mints the Nix GitHub credential in place.
+          # The caller, visual-replay, the resolved siblings and a submodule
+          # of one of them. The action mints a read-only token for these
+          # alone, uses it in its own steps and revokes it.
           app-id: ${{ secrets.CI_TOKEN_PROVIDER_APP_ID || vars.CI_TOKEN_PROVIDER_APP_ID }}
           app-private-key: ${{ secrets.CI_TOKEN_PROVIDER_PRIVATE_KEY }}
+          repositories: ${{ steps.resolve.outputs.repositories }} codetracer-rr
           substituters: ${{ vars.ATTIC_SUBSTITUTER }}
           trusted-public-keys: ${{ vars.ATTIC_TRUSTED_PUBLIC_KEY }}
           # The substituter is private: without its token nix reads it
@@ -308,13 +309,21 @@ jobs:
       - name: Build the ct-native-replay companion
         # The replay tests need it. A step of its own: it is the long one, and
         # the consumers step mints its own token after it.
-        shell: bash
         env:
           VR_DIR: ${{ steps.plan.outputs.vr-dir }}
-        run: |
-          set -euo pipefail
-          cd "${VR_DIR}"
-          nix develop --no-update-lock-file --command just install-native-replay-companion
+        # The companion's dev shell and its Cargo.lock read these two. The
+        # token exists for this command alone.
+        uses: metacraft-labs/metacraft-github-actions/refresh-build-auth@dev
+        with:
+          app-id: ${{ secrets.CI_TOKEN_PROVIDER_APP_ID || vars.CI_TOKEN_PROVIDER_APP_ID }}
+          private-key: ${{ secrets.CI_TOKEN_PROVIDER_PRIVATE_KEY }}
+          repositories: |
+            codetracer-rr
+            lldb-sys.rs
+          run: |
+            set -euo pipefail
+            cd "${VR_DIR}"
+            nix develop --no-update-lock-file --command just install-native-replay-companion
 
       - name: Run visual-replay's image-diff consumers against this library
         # The driver's COMPILE-COUNTS and TEST-COUNTS lines end this step's log;
